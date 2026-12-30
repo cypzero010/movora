@@ -63,7 +63,7 @@
   addEventListener('appinstalled', () => { installer = null; toast('Sovellus asennettu. Avaa se jatkossa kuvakkeesta.', 5000); });
   function vHome() {
     const done = doneList().sort((a, b) => M.byTime(b, a)), drafts = workouts.filter((w) => w.draft).sort((a, b) => M.byTime(b, a));
-    let h = `<h1>Päiväkirja</h1>`;
+    let h = `<h1>Harjoituspäiväkirja</h1>`;
     if (isIOS && !standalone() && !window.seedDemo) h += `<div class="notice"><b>Lisää sovellus Koti-valikkoon ennen kirjaamista</b><p class="small">Paina Safarin jakopainiketta ja valitse ”Lisää Koti-valikkoon”. Selaimessa kirjatut tiedot eivät siirry asennettuun sovellukseen.</p></div>`;
     if (isAndroid && !standalone() && !window.seedDemo) h += `<div class="notice"><b>Asenna sovellus puhelimeen</b>${installer ? '<p class="small">Saat kuvakkeen aloitusnäytölle, ja sovellus toimii myös ilman verkkoa.</p><button class="btn pri" data-act="install">Asenna</button>' : '<p class="small">Avaa Chromen valikko (kolme pistettä) ja valitse ”Asenna sovellus” tai ”Lisää aloitusnäytölle”. Jos olet jo asentanut sovelluksen, avaa se kuvakkeesta.</p>'}</div>`;
     const stale = done.length >= 3 && (meta.changed || 0) > (meta.backup || 0) && Date.now() - (meta.backup || done[done.length - 1].created) > 14 * 864e5;
