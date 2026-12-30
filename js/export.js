@@ -24,6 +24,8 @@
     doc.text(clean(rep.title), L, y, { maxWidth: W }); y += 7;
     doc.setFont('helvetica', 'normal').setFontSize(11).setTextColor(95);
     doc.text(clean(rep.subtitle), L, y); y += 4;
+    const nick = clean(rep.nick).trim();
+    if (nick) { doc.text(`Nimimerkki: ${nick}`, L, y + 1.5); y += 5.5; }
     doc.setDrawColor(27, 100, 190).setLineWidth(0.6).line(L, y, L + W, y); y += 6;
 
     if (!rep.sections.length) { doc.setFontSize(11).text('Ei harjoituksia tällä jaksolla.', L, y + 4); }

@@ -1,5 +1,5 @@
 /* Offline-toiminta: kaikki tiedostot haetaan laitteeseen asennuksessa. VERSION päivittyy build-skriptillä. */
-const VERSION = 'e7eaf7ec9f';
+const VERSION = '7c4912b6cc';
 const CACHE = 'hpk-' + VERSION;
 const FILES = ['./', 'index.html', 'manifest.webmanifest', 'css/app.css', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png',
   'vendor/jspdf.umd.min.js', 'vendor/jspdf.plugin.autotable.min.js', 'vendor/write-excel-file.min.js',

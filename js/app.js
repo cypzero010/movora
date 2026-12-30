@@ -12,7 +12,7 @@
   const sportOf = (id) => sports.find((s) => s.id === id) || UNKNOWN;
   const exOf = (id) => exercises.find((x) => x.id === id);
   const exName = (id) => (exOf(id) || { name: 'Tuntematon liike' }).name;
-  const ctx = { sportOf, exName };
+  const ctx = { sportOf, exName, get nick() { return meta.nick || ''; } };
   const live = () => sports.filter((s) => !s.hidden).sort((a, b) => a.order - b.order);
   const doneList = () => workouts.filter((w) => !w.draft);
 
@@ -195,6 +195,7 @@
       if (f === 'sportId') render(true);
       return;
     }
+    if (el.id === 'nick') { setMeta('nick', el.value.slice(0, 30)); return; }
     if (el.dataset.set) { st[el.dataset.set] = el.value; render(true); }
     if (el.id === 'rdate' && M.isDate(el.value)) location.replace(`#/raportit/${rep.kind}/${el.value}`);
   });
@@ -271,6 +272,7 @@
     if (!r.workouts.length) return h + '<div class="empty">Ei harjoituksia tällä jaksolla.</div>';
     h += `<div class="row" style="margin:14px 0"><button class="btn pri" data-act="pdf">PDF</button><button class="btn pri" data-act="xlsx">Excel</button></div>`;
     if (rep.kind === 'workout') h += `<h1>${esc(r.title)}</h1><p class="muted">${esc(r.subtitle)}</p>`;
+    if (r.nick) h += `<p class="muted">Nimimerkki: ${esc(r.nick)}</p>`;
     for (const s of r.sections) {
       if (s.wide) continue; /* näytöllä harjoitukset näkyvät listana */
       if (s.title) h += `<h2>${esc(s.title)}</h2>`;
@@ -284,7 +286,8 @@
   /* ---------- Asetukset ---------- */
   function vSettings() {
     const li = (s) => `<button class="item" data-act="sport" data-id="${s.id}">${badge(s)}<span class="g"><b>${esc(s.name)}</b><span class="sub">${M.MODES[s.mode]}${s.hidden ? ', piilotettu' : ''}</span></span><span class="end">Muokkaa</span></button>`;
-    return `<h1>Asetukset</h1><h2>Varmuuskopio</h2><div class="panel"><p style="margin-top:0">Tiedot ovat vain tässä laitteessa. Tallenna varmuuskopio esimerkiksi iCloud Driveen.</p>
+    return `<h1>Asetukset</h1><h2>Nimimerkki</h2><div class="panel"><label for="nick">Nimimerkki (valinnainen)</label><input id="nick" maxlength="30" autocomplete="off" value="${esc(meta.nick)}"><p class="muted small">Näkyy raporteissa ja niiden tiedostonimissä, jotta valmentaja tietää, kenen raportti on. Tallentuu itsestään.</p></div>
+      <h2>Varmuuskopio</h2><div class="panel"><p style="margin-top:0">Tiedot ovat vain tässä laitteessa. Tallenna varmuuskopio esimerkiksi iCloud Driveen.</p>
       <p class="muted small">${meta.backup ? `Edellinen varmuuskopio ${M.fmtDate(M.toISO(new Date(meta.backup)))}` : 'Varmuuskopiota ei ole vielä tehty.'}</p>
       <div class="row"><button class="btn pri" data-act="backup">Tee varmuuskopio</button><button class="btn" data-act="restore">Palauta</button></div><input type="file" id="bfile" accept=".json,application/json" hidden></div>
       <h2>Lajit</h2><div class="list">${[...sports].sort((a, b) => a.hidden - b.hidden || a.order - b.order).map(li).join('')}</div><button class="btn full" data-act="sport">Lisää laji</button>
@@ -404,7 +407,7 @@
     exedit: (d) => exDlg(d.id),
     esave: async () => { const x = M.normalizeExercise(ed); if (!x) return toast('Anna liikkeelle nimi.'); exercises = exercises.filter((y) => y.id !== x.id).concat(x); await DB.put('exercises', x).catch(fail); setMeta('changed', Date.now()); close(); render(true); },
     backup: async () => {
-      const t = Date.now(), body = JSON.stringify({ app: 'harjoituspaivakirja', version: 1, created: new Date(t).toISOString(), workouts, sports, exercises }, null, 1);
+      const t = Date.now(), body = JSON.stringify({ app: 'harjoituspaivakirja', version: 1, created: new Date(t).toISOString(), nick: meta.nick || '', workouts, sports, exercises }, null, 1);
       if (await Export.share(new File([body], `harjoituspaivakirja-${today()}.json`, { type: 'application/json' }))) { await setMeta('backup', t); render(true); }
     },
     install: async () => { const e = installer; if (!e) return; installer = null; await e.prompt(); await e.userChoice; refreshHome(); },
@@ -424,6 +427,7 @@
       const mine = new Map(workouts.map((w) => [w.id, w]));
       const add = r.workouts.filter((w) => !mine.has(w.id) || mine.get(w.id).updated < w.updated);
       await DB.putMany({ workouts: add, sports: r.sports, exercises: r.exercises });
+      if (r.nick && !meta.nick) await setMeta('nick', r.nick);
       await load(); render(true); toast(`Palautettu ${add.length} harjoitusta${r.skipped ? `, ${r.skipped} virheellistä ohitettu` : ''}`, 5000);
     } catch (err) { console.error(err); toast(err.message || 'Palautus epäonnistui.', 6000); } finally { e.target.value = ''; }
   });
@@ -441,7 +445,8 @@
     let m;
     [workouts, sports, exercises, m] = await Promise.all(['workouts', 'sports', 'exercises', 'meta'].map(DB.all));
     meta = Object.fromEntries(m.map((x) => [x.id, x.value]));
-    if (!sports.length) { sports = M.DEFAULT_SPORTS.map((x) => ({ ...x })); exercises = M.DEFAULT_EXERCISES.map((x) => ({ ...x })); await DB.putMany({ sports, exercises }); }
+    if (!sports.length) { sports = M.DEFAULT_SPORTS.map((x) => ({ ...x })); exercises = M.DEFAULT_EXERCISES.map((x) => ({ ...x })); await DB.putMany({ sports, exercises, meta: [{ id: 'sportsVersion', value: M.SPORTS_VERSION }] }); }
+    else if ((meta.sportsVersion || 1) < M.SPORTS_VERSION) { sports = M.migrateSports(sports, meta.sportsVersion || 1); await DB.putMany({ sports, meta: [{ id: 'sportsVersion', value: M.SPORTS_VERSION }] }); }
   }
   let waiting = null;
   function offerUpdate(w) { waiting = w; if ($('#upd')) return; const d = document.createElement('div'); d.id = 'upd'; d.className = 'notice'; d.innerHTML = '<b>Uusi versio on valmis</b><p><button class="btn pri" data-act="update">Päivitä nyt</button></p>'; view.before(d); }

@@ -34,8 +34,34 @@
     s('nopeus', 'Nopeusharjoitus', 'NO', 'intervals', 5),
     s('uinti', 'Uinti', 'UI', 'endurance', 3, 'm100'),
     s('vesijuoksu', 'Vesijuoksu', 'VJ', 'endurance', 3),
-    s('pallo', 'Palloharjoitus', 'PA', 'free', 4),
+    s('pallo', 'Palloharjoitus - joukkue', 'PJ', 'free', 4),
+    s('pallo-oma', 'Palloharjoitus - omatoiminen', 'PO', 'free', 4),
+    s('pallo-akatemia', 'Palloharjoitus - akatemia', 'PA', 'free', 4),
+    s('peli', 'Peli', 'JP', 'free', 5),
+    s('peli-verryttely', 'Pelin alkuverryttely', 'PV', 'free', 5),
+    s('pyoraily', 'Pyöräily', 'PY', 'endurance', 7, 'kmh'),
+    s('kuntopyora', 'Kuntopyörä', 'KP', 'endurance', 7, 'kmh'),
+    s('hiihto', 'Hiihto', 'HT', 'endurance', 1, 'kmh'),
   ].map((x, i) => ({ ...x, order: i }));
+
+  /* Lajiluettelon versio. Kasvata, kun oletuslajeja lisätään, ja lisää uudet id:t alle. */
+  const SPORTS_VERSION = 3;
+  const ADDED = { 2: ['pallo-oma', 'pallo-akatemia', 'pyoraily', 'kuntopyora', 'hiihto'], 3: ['peli', 'peli-verryttely'] };
+  /* Vanha oletusnimi vaihdetaan; käyttäjän itse muokkaamaan nimeen ei kosketa. */
+  const renameOld = (x) => (x.id === 'pallo' && x.name === 'Palloharjoitus' && x.short === 'PA' ? { ...x, name: 'Palloharjoitus - joukkue', short: 'PJ' } : x);
+  /* Tuo asennetun sovelluksen lajit nykyiseen versioon. Samannimistä omaa lajia ei lisätä toiseen kertaan. */
+  function migrateSports(list, from) {
+    const out = [...list].sort((a, b) => a.order - b.order).map(renameOld);
+    for (let v = from + 1; v <= SPORTS_VERSION; v++) {
+      const add = DEFAULT_SPORTS.filter((d) => (ADDED[v] || []).includes(d.id) &&
+        !out.some((x) => x.id === d.id || x.name.toLowerCase() === d.name.toLowerCase()));
+      for (const d of add) { /* oletusjärjestyksessä edellisen lajin perään */
+        const prev = DEFAULT_SPORTS.slice(0, d.order).reverse().find((p) => out.some((x) => x.id === p.id));
+        out.splice(prev ? out.findIndex((x) => x.id === prev.id) + 1 : out.length, 0, { ...d });
+      }
+    }
+    return out.map((x, i) => ({ ...x, order: i }));
+  }
 
   const e = (id, name, timed) => ({ id, name, timed: !!timed, hidden: false });
   const DEFAULT_EXERCISES = [
@@ -213,7 +239,8 @@
     if (!o || o.app !== 'harjoituspaivakirja' || !Array.isArray(o.workouts)) throw new Error('Tiedosto ei ole harjoituspäiväkirjan varmuuskopio.');
     if (o.version > 1) throw new Error('Varmuuskopio on tehty uudemmalla sovellusversiolla. Päivitä sovellus ensin.');
     const all = (l, f) => (Array.isArray(l) ? l : []).map(f).filter(Boolean);
-    const r = { workouts: all(o.workouts, normalize), sports: all(o.sports, normalizeSport), exercises: all(o.exercises, normalizeExercise) };
+    const r = { workouts: all(o.workouts, normalize), sports: all(o.sports, normalizeSport).map(renameOld), exercises: all(o.exercises, normalizeExercise) };
+    r.nick = str(o.nick, 30).trim();
     r.skipped = o.workouts.length - r.workouts.length;
     return r;
   }
@@ -247,7 +274,7 @@
     return best;
   }
 
-  return { MODES, MODE_HELP, PACES, FEELINGS, MONTHS, DAYS, DAYS_LONG, DEFAULT_SPORTS, DEFAULT_EXERCISES,
+  return { MODES, MODE_HELP, PACES, FEELINGS, MONTHS, DAYS, DAYS_LONG, DEFAULT_SPORTS, DEFAULT_EXERCISES, SPORTS_VERSION, migrateSports,
     toISO, fromISO, addDays, addMonths, weekday, weekStart, monthStart, monthEnd, isoWeek, isDate,
     fmtDate, fmtDay, fmtNum, fmtDur, fmtTotal, fmtTime, fmtClock, fmtDist, parseNum, paceValue, fmtPaceValue, fmtPace,
     distanceOf, intervalStats, setFilled, fmtSet, fmtSets, volume, brief, uid, newWorkout, normalize,

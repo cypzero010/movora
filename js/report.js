@@ -80,6 +80,14 @@
 
   /* kind: workout | day | week | month */
   function build(kind, key, all, ctx) {
+    const r = content(kind, key, all, ctx);
+    if (r) {
+      r.nick = (ctx.nick || '').trim();
+      const n = slug(r.nick, ''); if (n) r.file += '-' + n;
+    }
+    return r;
+  }
+  function content(kind, key, all, ctx) {
     if (kind === 'workout') {
       const w = all.find((x) => x.id === key);
       if (!w) return null;
@@ -103,7 +111,7 @@
         [M.brief(w, ctx.sportOf(w.sportId), ctx.exName), w.notes.replace(/\s+/g, ' ')].filter(Boolean).join(' – ') || '–']) });
     return r;
   }
-  const slug = (t) => t.toLowerCase().replace(/[äå]/g, 'a').replace(/ö/g, 'o').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'laji';
+  const slug = (t, none = 'laji') => t.toLowerCase().replace(/[äå]/g, 'a').replace(/ö/g, 'o').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || none;
 
   /* Excelin taulukot: luvut lukuina, jotta niillä voi laskea. */
   function sheets(rep, ctx) {
@@ -117,13 +125,13 @@
     const sum = M.summarize(rep.workouts, ctx.sportOf);
     const line = (name, x) => [t(name), n(x.n), n(round(x.dur / 60, 10)), n(round(x.dist / 1000, 1000)), n(round(x.rpe, 10))];
     const out = [{ sheet: 'Yhteenveto', columns: [26, 12, 14, 14, 14].map((width) => ({ width })), data: [
-      [{ value: rep.title, fontWeight: 'bold', fontSize: 14 }], [rep.subtitle], [],
+      [{ value: rep.title, fontWeight: 'bold', fontSize: 14 }], [rep.subtitle], rep.nick ? [`Nimimerkki: ${rep.nick}`] : [], [],
       H(['Laji', 'Kerrat', 'Kesto (min)', 'Matka (km)', 'Rasittavuus']),
       ...sum.sports.map((x) => line(x.sport.name, x)),
       line('Yhteensä', sum.total).map((c) => (c ? { ...c, fontWeight: 'bold' } : c)),
     ] }];
     out.push(mk('Harjoitukset', ['Päivä', 'Klo', 'Viikko', 'Laji', 'Kesto (min)', 'Matka (km)', 'Vauhti', 'Keskisyke', 'Rasittavuus (1–10)', 'Fiilis (1–5)', 'Tiedot', 'Muistiinpanot'],
-      [12, 8, 8, 18, 12, 12, 16, 11, 18, 12, 40, 40], rep.workouts.map((w) => {
+      [12, 8, 8, 28, 12, 12, 16, 11, 18, 12, 40, 40], rep.workouts.map((w) => {
         const sp = ctx.sportOf(w.sportId);
         return [date(w.date), t(w.time.replace(':', '.')), n(M.isoWeek(w.date).week), t(sp.name), n(round(w.dur == null ? null : w.dur / 60, 100)),
           n(M.distanceOf(w, sp) == null ? null : round(M.distanceOf(w, sp) / 1000, 1000)), t(sp.mode === 'endurance' ? M.fmtPace(w, sp) : ''), n(w.hr), n(w.rpe), n(w.feeling),
@@ -138,7 +146,7 @@
         if (r != null) reps.push([date(w.date), t(sp.name), n(i + 1), n(w.intervals.dist), n(r, '0.00'), n(w.intervals.rest)]);
       });
     }
-    if (sets.length) out.push(mk('Sarjat', ['Päivä', 'Laji', 'Liike', 'Sarja', 'Toistot', 'Paino (kg)', 'Aika (s)'], [12, 16, 24, 8, 10, 12, 10], sets));
+    if (sets.length) out.push(mk('Sarjat', ['Päivä', 'Laji', 'Liike', 'Sarja', 'Toistot', 'Paino (kg)', 'Aika (s)'], [12, 28, 24, 8, 10, 12, 10], sets));
     if (reps.length) out.push(mk('Vedot', ['Päivä', 'Laji', 'Veto', 'Matka (m)', 'Aika (s)', 'Palautus (s)'], [12, 18, 8, 12, 12, 14], reps));
     return out;
   }
