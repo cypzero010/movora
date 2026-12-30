@@ -80,14 +80,15 @@
     field('Oppilaitos:', info.school, L, 81.5, 98); field('Jakso:', info.period, 102, 81.5, R);
 
     const opts = { theme: 'grid', margin: { left: TL, right: 210 - R, top: 24, bottom: 297 - BOTTOM - 0.5 }, rowPageBreak: 'avoid',
-      styles: { font: 'helvetica', fontSize: 9, cellPadding: { top: 1.2, bottom: 1.2, left: 1.8, right: 1.8 }, textColor: 0, lineColor: 0, lineWidth: 0.2, minCellHeight: ROW, overflow: 'linebreak' },
+      styles: { font: 'helvetica', fontSize: 9, cellPadding: { top: 1.1, bottom: 1.1, left: 1.8, right: 1.8 }, textColor: 0, lineColor: 0, lineWidth: 0.2, minCellHeight: ROW, overflow: 'linebreak' },
       headStyles: { fillColor: false, textColor: 0, fontStyle: 'normal', lineWidth: 0.2, lineColor: 0 }, columnStyles: { 0: { cellWidth: 29.5 }, 1: { cellWidth: 67.5 }, 2: { cellWidth: R - TL - 97 } } };
     const body = rep.rows.map((r) => [r.date, clean(r.place), clean(r.text)]);
     doc.autoTable({ ...opts, startY: 87.5, head: [tpl.columns.map(clean)], body: body.length ? body : [['', '', '']] });
     let y = doc.lastAutoTable.finalY;
     if (doc.getNumberOfPages() === 1) {
-      const blank = Math.floor((BOTTOM - y + 0.3) / ROW);
-      if (blank > 0) { doc.autoTable({ ...opts, startY: y, body: Array.from({ length: blank }, () => ['', '', '']) }); y = doc.lastAutoTable.finalY; }
+      /* Tyhjät rivit piirretään viivoina, jotta ne eivät voi koskaan siirtyä uudelle sivulle. */
+      doc.setDrawColor(0).setLineWidth(0.2);
+      for (; y + ROW <= BOTTOM; y += ROW) [[TL, 29.5], [TL + 29.5, 67.5], [TL + 97, R - TL - 97]].forEach(([x, w]) => doc.rect(x, y, w, ROW));
     }
     /* Ohjeet ja allekirjoitukset pidetään yhdessä. */
     font(9);

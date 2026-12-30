@@ -206,6 +206,11 @@
       if (f === 'sportId') render(true);
       return;
     }
+    if (el.id === 'fname') {
+      const f = { ...meta.files }, k = el.dataset.key, v = Report.fileName(el.value, '');
+      delete f[k]; if (v && v !== el.dataset.def) f[k] = v;
+      setMeta('files', Object.fromEntries(Object.entries(f).slice(-100))); return;
+    }
     if (el.dataset.period) {
       const k = el.dataset.period; if (k !== 'name' && !M.isDate(el.value)) return;
       setMeta('period', { ...period(), [k]: el.value }); if (k !== 'name') $('#acad').innerHTML = academyBody(); return;
@@ -281,6 +286,10 @@
   const period = () => meta.period || { from: M.monthStart(today()), to: today(), name: '' };
   const periodText = (p) => { const d = `${M.fmtDate(p.from)}–${M.fmtDate(p.to)}`; return p.name.trim() ? `${p.name.trim()} (${d})` : d; };
   const profile = () => ({ name: meta['profile-name'], sport: meta['profile-sport'], school: meta['profile-school'] });
+  /* Tiedostonimi muistetaan raporttikohtaisesti (uusimmat 100). */
+  const fileKey = (r) => (rep.kind === 'workout' ? 'w-' + rep.key : r.file);
+  const named = (r) => { r.file = Report.fileName((meta.files || {})[fileKey(r)], r.file); return r; };
+  const fileField = (r) => `<label for="fname">Tiedoston nimi</label><input id="fname" data-key="${esc(fileKey(r))}" data-def="${esc(r.file)}" maxlength="80" autocomplete="off" autocapitalize="off" value="${esc(named({ ...r }).file)}"><p class="muted small">Pääte lisätään itsestään. Tyhjä kenttä palauttaa oletusnimen.</p>`;
   function vAcademy() {
     const p = period();
     return `<h1>Raportit</h1>${seg('rkind', KINDS, 'academy')}<div class="fields">
@@ -293,7 +302,7 @@
     if (p.from > p.to) return '<div class="notice"><b>Tarkista jakso</b><p class="small">Jakso päättyy ennen kuin se alkaa.</p></div>';
     const r = Report.academy(workouts, p.from, p.to, ctx), i = profile();
     const lack = [['name', 'nimi'], ['sport', 'laji'], ['school', 'oppilaitos']].filter(([k]) => !(i[k] || '').trim()).map((x) => x[1]);
-    let h = tpl ? '<button class="btn pri full" data-act="apdf">Tallenna PDF</button>'
+    let h = tpl ? fileField(r) + '<button class="btn pri full" data-act="apdf">Tallenna PDF</button>'
       : '<div class="notice"><b>Raporttipohja puuttuu</b><p class="small">Tuo valmentajalta tai akatemialta saamasi pohjatiedosto. Se tehdään vain kerran.</p><button class="btn pri" data-act="tpl">Tuo raporttipohja</button></div>';
     if (lack.length) h += `<div class="notice"><b>Omia tietoja puuttuu: ${lack.join(', ')}</b><p class="small">Puuttuvat kohdat jäävät raporttiin tyhjiksi.</p><button class="btn" data-act="go" data-v="#/asetukset">Täydennä asetuksissa</button></div>`;
     const bad = r.rows.filter((x) => x.missing).length;
@@ -311,7 +320,7 @@
       ${stepper('rep', Report.label(rep.kind, rep.key))}<label for="rdate">Valitse päivä</label><input type="date" id="rdate" value="${rep.key}">`;
     if (!r) return h + '<div class="empty">Harjoitusta ei löytynyt.</div>';
     if (!r.workouts.length) return h + '<div class="empty">Ei harjoituksia tällä jaksolla.</div>';
-    h += `<div class="row" style="margin:14px 0"><button class="btn pri" data-act="pdf">PDF</button><button class="btn pri" data-act="xlsx">Excel</button></div>`;
+    h += `<div style="margin-top:14px">${fileField(r)}</div><div class="row" style="margin:14px 0"><button class="btn pri" data-act="pdf">PDF</button><button class="btn pri" data-act="xlsx">Excel</button></div>`;
     if (rep.kind === 'workout') h += `<h1>${esc(r.title)}</h1><p class="muted">${esc(r.subtitle)}</p>`;
     if (r.nick) h += `<p class="muted">Nimimerkki: ${esc(r.nick)}</p>`;
     for (const s of r.sections) {
@@ -405,7 +414,7 @@
   async function exportRep(kind, btn) {
     btn.disabled = true;
     try {
-      const r = Report.build(rep.kind, rep.key, workouts, ctx);
+      const r = named(Report.build(rep.kind, rep.key, workouts, ctx));
       await Export.share(kind === 'pdf' ? Export.pdf(r) : await Export.excel(r, ctx));
     } catch (e) { console.error(e); toast('Tiedoston luonti epäonnistui.'); } finally { btn.disabled = false; }
   }
@@ -476,7 +485,7 @@
     tpldel: async () => { if (!confirm('Poistetaanko raporttipohja tästä puhelimesta?')) return; delete meta.template; await DB.del('meta', 'template').catch(fail); render(true); },
     apdf: async (d, b) => {
       b.disabled = true;
-      try { const p = period(); await Export.share(Export.academy(Report.academy(workouts, p.from, p.to, ctx), meta.template, { ...profile(), period: periodText(p) })); }
+      try { const p = period(); await Export.share(Export.academy(named(Report.academy(workouts, p.from, p.to, ctx)), meta.template, { ...profile(), period: periodText(p) })); }
       catch (e) { console.error(e); toast('Tiedoston luonti epäonnistui.'); } finally { b.disabled = false; }
     },
     restore: () => $('#bfile').click(),
@@ -487,6 +496,7 @@
     update: () => { flush().then(() => waiting && waiting.postMessage('paivita')); },
   };
   document.addEventListener('click', (e) => { const b = e.target.closest('[data-act]'); if (b && act[b.dataset.act]) act[b.dataset.act](b.dataset, b); });
+  document.addEventListener('focusout', (e) => { if (e.target.id === 'fname') e.target.value = Report.fileName(e.target.value, e.target.dataset.def); });
   $('#tfile').addEventListener('change', async (e) => {
     const f = e.target.files[0]; if (!f) return;
     try { await setMeta('template', M.readTemplate(await f.text())); render(true); toast('Raporttipohja tuotu'); }

@@ -126,6 +126,9 @@
   const extra = (w, ctx) => (ctx.sportOf(w.sportId).mode === 'rest' ? ['', w.academy ? 'Akatemiaharjoitus jäi väliin' : ''] : [ctx.placeName(w.placeId), w.academy ? 'Akatemiaharjoitus' : '']);
   const slug = (t, none = 'laji') => t.toLowerCase().replace(/[äå]/g, 'a').replace(/ö/g, 'o').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || none;
 
+  /* Käyttäjän antama tiedostonimi ilman päätettä ja kiellettyjä merkkejä; tyhjä palauttaa oletuksen. */
+  const fileName = (t, def) => String(t || '').replace(/\.(pdf|xlsx)\s*$/i, '').replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').replace(/^[. ]+|[. ]+$/g, '').slice(0, 80).trim() || def;
+
   /* Akatemiaraportti: vain akatemiaharjoitukset ja väliin jääneet syineen. Ei sykettä, rasittavuutta eikä fiilistä. */
   function academy(all, from, to, ctx) {
     const rows = M.between(all, from, to).filter((w) => w.academy).map((w) => {
@@ -177,5 +180,5 @@
     return out;
   }
 
-  return { build, academy, sheets, range, label };
+  return { build, academy, fileName, sheets, range, label };
 });
