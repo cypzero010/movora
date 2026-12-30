@@ -1,13 +1,13 @@
 /* IndexedDB-tallennus. Kaikki tiedot pidetään lisäksi muistissa. */
 (function () {
   'use strict';
-  const STORES = ['workouts', 'sports', 'exercises', 'meta'];
+  const STORES = ['workouts', 'sports', 'exercises', 'meta', 'places'];
   let db;
   const done = (tx) => new Promise((ok, no) => { tx.oncomplete = ok; tx.onerror = tx.onabort = () => no(tx.error || new Error('Tallennus epäonnistui')); });
   const open = () => new Promise((ok, no) => {
-    const r = indexedDB.open('harjoituspaivakirja', 1);
-    r.onupgradeneeded = () => STORES.forEach((n) => r.result.createObjectStore(n, { keyPath: 'id' }));
-    r.onsuccess = () => { db = r.result; db.onclose = () => { db = null; }; ok(); };
+    const r = indexedDB.open('harjoituspaivakirja', 2);
+    r.onupgradeneeded = () => STORES.filter((n) => !r.result.objectStoreNames.contains(n)).forEach((n) => r.result.createObjectStore(n, { keyPath: 'id' }));
+    r.onsuccess = () => { db = r.result; db.onclose = () => { db = null; }; db.onversionchange = () => { db.close(); db = null; }; ok(); };
     r.onerror = () => no(r.error);
   });
   /* iOS voi katkaista yhteyden taustalla: avataan tarvittaessa uudelleen. */

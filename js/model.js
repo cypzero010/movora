@@ -10,12 +10,14 @@
     endurance: 'Kestävyys',
     intervals: 'Vedot',
     free: 'Vapaa',
+    rest: 'Ei harjoitusta',
   };
   const MODE_HELP = {
     sets: 'Liikkeet, sarjat, toistot ja painot',
     endurance: 'Kesto, matka, syke ja vauhti',
     intervals: 'Vetojen määrä, matka, ajat ja palautus',
     free: 'Kesto ja sisältö tekstinä',
+    rest: 'Päivä ilman harjoittelua, ei lasketa harjoituksiin',
   };
   const PACES = { km: 'min/km', kmh: 'km/h', m100: 'min/100 m' };
   const FEELINGS = ['', 'Erittäin huono', 'Huono', 'Kohtalainen', 'Hyvä', 'Erinomainen'];
@@ -42,11 +44,15 @@
     s('pyoraily', 'Pyöräily', 'PY', 'endurance', 7, 'kmh'),
     s('kuntopyora', 'Kuntopyörä', 'KP', 'endurance', 7, 'kmh'),
     s('hiihto', 'Hiihto', 'HT', 'endurance', 1, 'kmh'),
+    s('fysiikka', 'Fysiikkaharjoitus', 'FY', 'sets', 8),
+    s('fysio', 'Fysioterapeutin harjoitteet', 'FT', 'sets', 2),
+    s('aamu', 'Urheilijan aamu', 'UA', 'free', 4),
+    s('lepo', 'Ei harjoittelua', 'EH', 'rest', 6),
   ].map((x, i) => ({ ...x, order: i }));
 
   /* Lajiluettelon versio. Kasvata, kun oletuslajeja lisätään, ja lisää uudet id:t alle. */
-  const SPORTS_VERSION = 3;
-  const ADDED = { 2: ['pallo-oma', 'pallo-akatemia', 'pyoraily', 'kuntopyora', 'hiihto'], 3: ['peli', 'peli-verryttely'] };
+  const SPORTS_VERSION = 4;
+  const ADDED = { 2: ['pallo-oma', 'pallo-akatemia', 'pyoraily', 'kuntopyora', 'hiihto'], 3: ['peli', 'peli-verryttely'], 4: ['fysiikka', 'fysio', 'aamu', 'lepo'] };
   /* Vanha oletusnimi vaihdetaan; käyttäjän itse muokkaamaan nimeen ei kosketa. */
   const renameOld = (x) => (x.id === 'pallo' && x.name === 'Palloharjoitus' && x.short === 'PA' ? { ...x, name: 'Palloharjoitus - joukkue', short: 'PJ' } : x);
   /* Tuo asennetun sovelluksen lajit nykyiseen versioon. Samannimistä omaa lajia ei lisätä toiseen kertaan. */
@@ -71,6 +77,14 @@
     e('leuanveto', 'Leuanveto'), e('punnerrus', 'Punnerrus'), e('askelkyykky', 'Askelkyykky'),
     e('vatsa', 'Vatsarutistus'), e('selka', 'Selän ojennus'), e('lankku', 'Lankku', true),
   ];
+
+  /* Harjoituspaikat; aakkostetaan näytettäessä. */
+  const DEFAULT_PLACES = ['Lehtomäen pallokenttä', 'Sarkolan pallokenttä', 'Kuntosali Aktiivi', 'Kuusaan Kunto-Mekka', 'Sami Hyypiä Areena',
+    'Saviniemen pallokenttä', 'Kuusankosken urheilupuisto', 'Kouvolan uimahalli', 'Kuusankosken uimahalli', 'Saviniemen palloiluhalli',
+    'Valkealan tekonurmi', 'Valkealan nurmikenttä', 'Valkealan urheilukenttä', 'Korian pallokenttä', 'Jäähallin kuntosali',
+    'Jäähallin juoksusuora', 'Kalliosuojan juoksusuora', 'Kalliosuojan kuntosali']
+    .map((name) => ({ id: 'p-' + name.toLowerCase().replace(/[äå]/g, 'a').replace(/ö/g, 'o').replace(/[^a-z0-9]+/g, '-'), name, hidden: false }));
+  const byName = (a, b) => a.name.localeCompare(b.name, 'fi');
 
   /* ---------- Päivämäärät: aina paikallinen 'VVVV-KK-PP' ---------- */
   const p2 = (n) => String(n).padStart(2, '0');
@@ -143,7 +157,7 @@
 
   /* Kokonaismatka; vedoissa lasketaan vedoista, jos kokonaismatkaa ei ole annettu. */
   function distanceOf(w, sport) {
-    if (sport.mode === 'sets' || sport.mode === 'free') return null;
+    if (sport.mode !== 'endurance' && sport.mode !== 'intervals') return null;
     if (w.dist != null) return w.dist;
     const v = w.intervals;
     if (sport.mode === 'intervals' && v && v.count && v.dist) return v.count * v.dist;
@@ -184,13 +198,14 @@
       const v = w.intervals;
       if (v.count) out.push(`${v.count} ${v.dist ? '× ' + fmtDist(v.dist) : v.secs ? '× ' + fmtTime(v.secs) : 'vetoa'}`);
       const st = intervalStats(v); if (st) out.push('ka. ' + fmtTime(st.avg));
-    } else if (w.content) out.push(w.content.replace(/\s+/g, ' '));
+    } else if (sport.mode === 'free' && w.content) out.push(w.content.replace(/\s+/g, ' '));
     return out.join(' · ');
   }
 
   /* ---------- Merkinnät ---------- */
   const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 9);
-  const newWorkout = (sportId, date, time) => normalize({ id: uid(), sportId, date, time, draft: true });
+  const newWorkout = (sportId, date, time) => normalize({ id: uid(), sportId, date, time, draft: true, academy: academyDefault(sportId) });
+  const academyDefault = (sportId) => sportId === 'pallo-akatemia';
 
   const num = (v, max, int) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= max ? (int ? Math.round(v) : v) : null);
   const str = (v, n) => (typeof v === 'string' ? v.slice(0, n) : '');
@@ -203,7 +218,7 @@
     return {
       id: w.id, sportId: w.sportId, date: w.date,
       time: /^([01]\d|2[0-3]):[0-5]\d$/.test(w.time) ? w.time : '',
-      draft: !!w.draft,
+      draft: !!w.draft, placeId: idStr(w.placeId), academy: !!w.academy,
       dur: num(w.dur, 360000), dist: num(w.dist, 1e7), hr: num(w.hr, 300, true),
       rpe: num(w.rpe, 10, true) || null, feeling: num(w.feeling, 5, true) || null,
       content: str(w.content, 10000), notes: str(w.notes, 10000),
@@ -233,29 +248,55 @@
     return { id: x.id, name: str(x.name, 60).trim(), timed: !!x.timed, hidden: !!x.hidden };
   }
 
+  function normalizePlace(x) {
+    if (!x || !idStr(x.id) || !str(x.name, 60).trim()) return null;
+    return { id: x.id, name: str(x.name, 60).trim(), hidden: !!x.hidden };
+  }
+
   function readBackup(text) {
     let o;
     try { o = JSON.parse(text); } catch (_) { throw new Error('Tiedosto ei ole varmuuskopio.'); }
     if (!o || o.app !== 'harjoituspaivakirja' || !Array.isArray(o.workouts)) throw new Error('Tiedosto ei ole harjoituspäiväkirjan varmuuskopio.');
     if (o.version > 1) throw new Error('Varmuuskopio on tehty uudemmalla sovellusversiolla. Päivitä sovellus ensin.');
     const all = (l, f) => (Array.isArray(l) ? l : []).map(f).filter(Boolean);
-    const r = { workouts: all(o.workouts, normalize), sports: all(o.sports, normalizeSport).map(renameOld), exercises: all(o.exercises, normalizeExercise) };
+    const r = { workouts: all(o.workouts, normalize), sports: all(o.sports, normalizeSport).map(renameOld), exercises: all(o.exercises, normalizeExercise), places: all(o.places, normalizePlace) };
     r.nick = str(o.nick, 30).trim();
     r.skipped = o.workouts.length - r.workouts.length;
     return r;
+  }
+
+  /* Akatemiaraportin pohja: organisaation tiedot tuodaan tiedostona, eivätkä ne ole sovelluksen koodissa. */
+  function readTemplate(text) {
+    let o;
+    try { o = JSON.parse(text); } catch (_) { throw new Error('Tiedosto ei ole raporttipohja.'); }
+    if (!o || o.app !== 'harjoituspaivakirja' || o.type !== 'raporttipohja') throw new Error('Tiedosto ei ole raporttipohja.');
+    if (o.version > 1) throw new Error('Raporttipohja on tehty uudemmalla sovellusversiolla. Päivitä sovellus ensin.');
+    const lines = (l, n) => (Array.isArray(l) ? l : []).map((x) => str(x, 300).trim()).filter(Boolean).slice(0, n);
+    const g = o.logo || {}, sig = o.signatures || {}, cols = lines(o.columns, 3);
+    const t = {
+      org: str(o.org, 100).trim(), contact: lines(o.contact, 5), title: str(o.title, 120).trim(),
+      columns: cols.length === 3 ? cols : ['PVM', 'HARJOITUSPAIKKA', 'HARJOITUKSEN SISÄLTÖ'],
+      instructionsTitle: str(o.instructionsTitle, 120).trim(), instructions: lines(o.instructions, 8),
+      signatures: { athlete: str(sig.athlete, 100), coach: str(sig.coach, 100), name: str(sig.name, 100) },
+      logo: typeof g.data === 'string' && g.data.length < 2e6 && /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/]+=*$/.test(g.data) && g.width > 0 && g.height > 0
+        ? { data: g.data, width: Number(g.width), height: Number(g.height) } : null,
+    };
+    if (!t.title) throw new Error('Raporttipohjasta puuttuu otsikko.');
+    return t;
   }
 
   const byTime = (a, b) => (a.date + (a.time || '99')).localeCompare(b.date + (b.time || '99')) || a.created - b.created;
   const between = (list, a, b) => list.filter((w) => !w.draft && w.date >= a && w.date <= b).sort(byTime);
 
   function summarize(list, sportOf) {
-    const make = () => ({ n: 0, dur: 0, dist: 0, rpeSum: 0, rpeN: 0 });
+    const make = () => ({ n: 0, dur: 0, dist: 0, rpeSum: 0, rpeN: 0, rest: 0, academy: 0, missed: 0 });
     const total = make(), map = new Map();
     for (const w of list) {
       const sp = sportOf(w.sportId);
       if (!map.has(sp.id)) map.set(sp.id, { sport: sp, ...make() });
+      if (sp.mode === 'rest') { total.rest++; if (w.academy) total.missed++; map.get(sp.id).n++; continue; } /* ei ole harjoitus */
       for (const t of [total, map.get(sp.id)]) {
-        t.n++; t.dur += w.dur || 0; t.dist += distanceOf(w, sp) || 0;
+        t.n++; if (w.academy) t.academy++; t.dur += w.dur || 0; t.dist += distanceOf(w, sp) || 0;
         if (w.rpe) { t.rpeSum += w.rpe; t.rpeN++; }
       }
     }
@@ -274,9 +315,9 @@
     return best;
   }
 
-  return { MODES, MODE_HELP, PACES, FEELINGS, MONTHS, DAYS, DAYS_LONG, DEFAULT_SPORTS, DEFAULT_EXERCISES, SPORTS_VERSION, migrateSports,
+  return { MODES, MODE_HELP, PACES, FEELINGS, MONTHS, DAYS, DAYS_LONG, DEFAULT_SPORTS, DEFAULT_EXERCISES, SPORTS_VERSION, migrateSports, DEFAULT_PLACES, byName, normalizePlace, academyDefault,
     toISO, fromISO, addDays, addMonths, weekday, weekStart, monthStart, monthEnd, isoWeek, isDate,
     fmtDate, fmtDay, fmtNum, fmtDur, fmtTotal, fmtTime, fmtClock, fmtDist, parseNum, paceValue, fmtPaceValue, fmtPace,
     distanceOf, intervalStats, setFilled, fmtSet, fmtSets, volume, brief, uid, newWorkout, normalize,
-    normalizeSport, normalizeExercise, readBackup, byTime, between, summarize, previousExercise };
+    normalizeSport, normalizeExercise, readBackup, readTemplate, byTime, between, summarize, previousExercise };
 });

@@ -4,7 +4,7 @@
   const M = Model, $ = (q, r) => (r || document).querySelector(q);
   const esc = (t) => String(t == null ? '' : t).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
   const view = $('#view'), dlg = $('#dlg');
-  let loaded = false, workouts = [], sports = [], exercises = [], meta = {};
+  let loaded = false, workouts = [], sports = [], exercises = [], places = [], meta = {};
   const today = () => M.toISO(new Date());
   const now = () => new Date().toTimeString().slice(0, 5);
 
@@ -12,7 +12,8 @@
   const sportOf = (id) => sports.find((s) => s.id === id) || UNKNOWN;
   const exOf = (id) => exercises.find((x) => x.id === id);
   const exName = (id) => (exOf(id) || { name: 'Tuntematon liike' }).name;
-  const ctx = { sportOf, exName, get nick() { return meta.nick || ''; } };
+  const placeName = (id) => (id ? (places.find((x) => x.id === id) || { name: '' }).name : '');
+  const ctx = { sportOf, exName, placeName, get nick() { return meta.nick || ''; } };
   const live = () => sports.filter((s) => !s.hidden).sort((a, b) => a.order - b.order);
   const doneList = () => workouts.filter((w) => !w.draft);
 
@@ -41,7 +42,7 @@
   const badge = (s) => `<span class="badge" style="--c:var(--c${s.color})" aria-hidden="true">${esc(s.short)}</span>`;
   function item(w, showDay) {
     const s = sportOf(w.sportId), when = [showDay ? M.fmtDay(w.date) : '', w.time ? 'klo ' + w.time.replace(':', '.') : ''].filter(Boolean).join(' ');
-    const sub = [when, M.brief(w, s, exName)].filter(Boolean).join(' · ') || w.notes || 'Ei tietoja';
+    const sub = [when, M.brief(w, s, exName), s.mode === 'rest' && w.academy ? 'Akatemiaharjoitus jäi väliin' : ''].filter(Boolean).join(' · ') || w.notes || (s.mode === 'rest' ? M.MODES.rest : 'Ei tietoja');
     return `<a class="item" href="#/w/${w.id}">${badge(s)}<span class="g"><b>${esc(s.name)}</b><span class="sub">${esc(sub)}</span></span><span class="end">${esc(M.fmtDur(w.dur))}</span></a>`;
   }
   const seg = (act, opts, val) => `<div class="seg">${opts.map(([v, t]) => `<button data-act="${act}" data-v="${v}" aria-pressed="${v === val}">${t}</button>`).join('')}</div>`;
@@ -118,6 +119,10 @@
   const fld = (l, h, wide) => `<div class="${wide ? 'wide' : ''}" role="group" aria-label="${esc(l)}"><span class="lbl">${esc(l)}</span>${h}</div>`;
   const inMeters = (s) => s.pace === 'm100';
 
+  function placeSelect(w) {
+    const l = places.filter((x) => !x.hidden || x.id === w.placeId).sort(M.byName);
+    return `<select data-f="placeId"><option value="">Ei valittu</option>${l.map((x) => `<option value="${x.id}" ${x.id === w.placeId ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}<option value="+">Lisää uusi paikka…</option></select>`;
+  }
   function vForm(id) {
     if (!cur || cur.id !== id) {
       const w = workouts.find((x) => x.id === id);
@@ -128,7 +133,7 @@
     let h = `<div class="row between"><button class="link" data-act="back">‹ Takaisin</button><span class="muted small">${w.draft ? 'Kesken, tallentuu itsestään' : 'Muutokset tallentuvat itsestään'}</span></div>
       <div class="row" style="margin-bottom:4px">${badge(s)}<h1 style="margin:0">${esc(s.name)}</h1></div>
       <div class="fields">${fld('Päivä', `<input type="date" data-f="date" value="${w.date}" max="${today()}" required>`)}${fld('Kellonaika', `<input type="time" data-f="time" value="${w.time}">`)}
-      ${fld('Kesto', durInp('dur', w.dur, 'hms'), true)}`;
+      ${s.mode === 'rest' ? '' : fld('Harjoituspaikka', placeSelect(w), true)}<label class="wide check"><input type="checkbox" data-f="academy" ${w.academy ? 'checked' : ''}>${s.mode === 'rest' ? 'Akatemiaharjoitus jäi väliin' : 'Akatemiaharjoitus'}</label>${s.mode === 'rest' ? '<p class="wide muted small" style="margin:0">Jos akatemiaharjoitus jäi väliin, kirjoita syy muistiinpanoihin. Se tulee akatemiaraporttiin.</p>' : ''}${s.mode === 'rest' ? '' : fld('Kesto', durInp('dur', w.dur, 'hms'), true)}`;
     const dist = (label) => fld(label, inMeters(s) ? inp('dist', val(w.dist), 'm') : inp('distKm', val(w.dist == null ? null : Math.round(w.dist) / 1000), 'km'));
     const hr = fld('Keskisyke', inp('hr', val(w.hr), 'bpm', 'numeric'));
     if (s.mode === 'endurance') h += dist('Matka') + hr + `<div class="wide muted" id="derived"></div>`;
@@ -140,11 +145,11 @@
     }
     if (s.mode === 'sets') h += hr + '</div><h2>Liikkeet</h2>' + w.exercises.map(exBlock).join('') + '<button class="btn full" data-act="addex">Lisää liike</button><div class="fields">';
     if (s.mode === 'free') h += hr + fld('Sisältö', `<textarea data-f="content">${esc(w.content)}</textarea>`, true);
-    h += fld('Rasittavuus (1 kevyt, 10 raskain)', `<div class="scale">${[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => `<button data-act="pick" data-f="rpe" data-v="${n}" aria-pressed="${w.rpe === n}">${n}</button>`).join('')}</div>`, true) +
-      fld('Fiilis', `<div class="scale f">${[1, 2, 3, 4, 5].map((n) => `<button data-act="pick" data-f="feeling" data-v="${n}" aria-pressed="${w.feeling === n}">${M.FEELINGS[n]}</button>`).join('')}</div>`, true) +
+    if (s.mode !== 'rest') h += fld('Rasittavuus (1 kevyt, 10 raskain)', `<div class="scale">${[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => `<button data-act="pick" data-f="rpe" data-v="${n}" aria-pressed="${w.rpe === n}">${n}</button>`).join('')}</div>`, true);
+    h += fld('Fiilis', `<div class="scale f">${[1, 2, 3, 4, 5].map((n) => `<button data-act="pick" data-f="feeling" data-v="${n}" aria-pressed="${w.feeling === n}">${M.FEELINGS[n]}</button>`).join('')}</div>`, true) +
       fld('Muistiinpanot', `<textarea data-f="notes">${esc(w.notes)}</textarea>`, true) +
       fld('Laji', `<select data-f="sportId">${opts.map((o) => `<option value="${o.id}" ${o === s ? 'selected' : ''}>${esc(o.name)}</option>`).join('')}</select>`, true) + '</div>';
-    h += `<button class="btn pri full" data-act="finish">${w.draft ? 'Merkitse tehdyksi' : 'Valmis'}</button><div class="row" style="margin-top:10px">${w.draft ? '' : '<button class="btn" data-act="wreport">Raportti</button>'}<button class="btn danger" data-act="delw">Poista harjoitus</button></div>`;
+    h += `<button class="btn pri full" data-act="finish">${!w.draft ? 'Valmis' : s.mode === 'rest' ? 'Tallenna merkintä' : 'Merkitse tehdyksi'}</button><div class="row" style="margin-top:10px">${w.draft ? '' : '<button class="btn" data-act="wreport">Raportti</button>'}<button class="btn danger" data-act="delw">Poista harjoitus</button></div>`;
     return h;
   }
   function derive() {
@@ -181,8 +186,14 @@
       }
       const f = el.dataset.f; if (!f) return;
       if (f === 'date') { if (!M.isDate(el.value)) return; cur.date = el.value; }
+      else if (f === 'academy') cur.academy = el.checked;
+      else if (f === 'placeId') { if (el.value === '+') { el.value = cur.placeId || ''; return placeDlg(); } cur.placeId = el.value || null; }
       else if (f === 'distKm') { const n = M.parseNum(el.value); cur.dist = n == null ? null : Math.round(n * 1000); }
-      else if (['time', 'content', 'notes', 'sportId'].includes(f)) cur[f] = el.value;
+      else if (f === 'sportId') {
+        /* ruudun merkitys vaihtuu, kun vaihdetaan harjoituksen ja harjoittelemattoman päivän välillä */
+        if ((sportOf(el.value).mode === 'rest') !== (sportOf(cur.sportId).mode === 'rest')) cur.academy = M.academyDefault(el.value);
+        cur.sportId = el.value;
+      } else if (['time', 'content', 'notes'].includes(f)) cur[f] = el.value;
       else {
         let n = M.parseNum(el.value);
         if (n != null && (f === 'hr' || f.endsWith('.reps') || f.endsWith('.count'))) n = Math.round(n);
@@ -195,13 +206,18 @@
       if (f === 'sportId') render(true);
       return;
     }
+    if (el.dataset.period) {
+      const k = el.dataset.period; if (k !== 'name' && !M.isDate(el.value)) return;
+      setMeta('period', { ...period(), [k]: el.value }); if (k !== 'name') $('#acad').innerHTML = academyBody(); return;
+    }
+    if (el.dataset.profile) { setMeta('profile-' + el.dataset.profile, el.value.slice(0, 80)); return; }
     if (el.id === 'nick') { setMeta('nick', el.value.slice(0, 30)); return; }
     if (el.dataset.set) { st[el.dataset.set] = el.value; render(true); }
     if (el.id === 'rdate' && M.isDate(el.value)) location.replace(`#/raportit/${rep.kind}/${el.value}`);
   });
 
   function touched(w) {
-    return w.dur != null || w.dist != null || w.hr != null || w.rpe || w.feeling || w.content || w.notes || w.exercises.length || w.intervals.count || w.intervals.dist || w.intervals.secs || w.intervals.rest;
+    return w.placeId || w.academy !== M.academyDefault(w.sportId) || w.dur != null || w.dist != null || w.hr != null || w.rpe || w.feeling || w.content || w.notes || w.exercises.length || w.intervals.count || w.intervals.dist || w.intervals.secs || w.intervals.rest;
   }
   async function leaveForm() {
     if (!cur) return;
@@ -222,7 +238,7 @@
       <label for="fs">Laji</label><select id="fs" data-set="sport"><option value="">Kaikki lajit</option>${used.map((s) => `<option value="${s.id}" ${s === sp ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>`;
     if (!list.length) return h + '<div class="empty">Ei harjoituksia tällä jaksolla.</div>';
     const t = M.summarize(list, sportOf).total;
-    h += `<div class="stats" style="margin-top:14px"><div><span>Harjoituksia</span><b>${t.n}</b></div><div><span>Kesto</span><b>${M.fmtTotal(t.dur)}</b></div>${t.dist ? `<div><span>Matka</span><b>${M.fmtDist(t.dist)}</b></div>` : ''}${t.rpe ? `<div><span>Rasitus ka.</span><b>${M.fmtNum(t.rpe, 1)}</b></div>` : ''}</div>`;
+    h += `<div class="stats" style="margin-top:14px"><div><span>Harjoituksia</span><b>${t.n}</b></div><div><span>Kesto</span><b>${M.fmtTotal(t.dur)}</b></div>${t.rest ? `<div><span>Ei harj.</span><b>${t.rest}</b></div>` : ''}${t.academy ? `<div><span>Akatemia</span><b>${t.academy}</b></div>` : ''}${t.missed ? `<div><span>Akat. väliin</span><b>${t.missed}</b></div>` : ''}${t.dist ? `<div><span>Matka</span><b>${M.fmtDist(t.dist)}</b></div>` : ''}${t.rpe ? `<div><span>Rasitus ka.</span><b>${M.fmtNum(t.rpe, 1)}</b></div>` : ''}</div>`;
     const weeks = Array.from({ length: n }, (_, i) => {
       const a = M.addDays(from, 7 * i), s = M.summarize(M.between(list, a, M.addDays(a, 6)), sportOf).total, k = M.isoWeek(a);
       return { x: i, s, tick: 'vk ' + k.week, label: `Viikko ${k.week}/${k.year}` };
@@ -261,12 +277,37 @@
   }
 
   /* ---------- Raportit ---------- */
+  const KINDS = [['day', 'Päivä'], ['week', 'Viikko'], ['month', 'Kuukausi'], ['academy', 'Akatemia']];
+  const period = () => meta.period || { from: M.monthStart(today()), to: today(), name: '' };
+  const periodText = (p) => { const d = `${M.fmtDate(p.from)}–${M.fmtDate(p.to)}`; return p.name.trim() ? `${p.name.trim()} (${d})` : d; };
+  const profile = () => ({ name: meta['profile-name'], sport: meta['profile-sport'], school: meta['profile-school'] });
+  function vAcademy() {
+    const p = period();
+    return `<h1>Raportit</h1>${seg('rkind', KINDS, 'academy')}<div class="fields">
+      ${fld('Jakso alkaa', `<input type="date" data-period="from" value="${p.from}">`)}${fld('Jakso päättyy', `<input type="date" data-period="to" value="${p.to}">`)}
+      ${fld('Jakson nimi (valinnainen)', `<input data-period="name" maxlength="40" autocomplete="off" value="${esc(p.name)}">`, true)}</div><div id="acad">${academyBody()}</div>`;
+  }
+  /* Piirretään erikseen, jotta päivämäärän valinta ei keskeydy. */
+  function academyBody() {
+    const p = period(), tpl = meta.template;
+    if (p.from > p.to) return '<div class="notice"><b>Tarkista jakso</b><p class="small">Jakso päättyy ennen kuin se alkaa.</p></div>';
+    const r = Report.academy(workouts, p.from, p.to, ctx), i = profile();
+    const lack = [['name', 'nimi'], ['sport', 'laji'], ['school', 'oppilaitos']].filter(([k]) => !(i[k] || '').trim()).map((x) => x[1]);
+    let h = tpl ? '<button class="btn pri full" data-act="apdf">Tallenna PDF</button>'
+      : '<div class="notice"><b>Raporttipohja puuttuu</b><p class="small">Tuo valmentajalta tai akatemialta saamasi pohjatiedosto. Se tehdään vain kerran.</p><button class="btn pri" data-act="tpl">Tuo raporttipohja</button></div>';
+    if (lack.length) h += `<div class="notice"><b>Omia tietoja puuttuu: ${lack.join(', ')}</b><p class="small">Puuttuvat kohdat jäävät raporttiin tyhjiksi.</p><button class="btn" data-act="go" data-v="#/asetukset">Täydennä asetuksissa</button></div>`;
+    const bad = r.rows.filter((x) => x.missing).length;
+    h += `<h2>Akatemiaharjoitukset</h2>${bad ? `<p class="small">Tietoja puuttuu ${bad} merkinnästä. Täydennä painamalla riviä.</p>` : ''}`;
+    if (!r.rows.length) return h + '<div class="empty">Jaksolla ei ole merkintöjä, joissa akatemiaharjoitus on valittuna.</div>';
+    return h + `<div class="list">${r.rows.map((x) => `<a class="item" href="#/w/${x.id}"><span class="g"><b>${esc(x.text)}</b><span class="sub">${esc([x.date, x.place].filter(Boolean).join(' · '))}</span>${x.missing ? `<span class="sub warn">${x.missing}</span>` : ''}</span></a>`).join('')}</div>`;
+  }
   let rep = { kind: 'week', key: null };
   function vReport(kind, key) {
     if (kind) rep = { kind, key };
-    if (!rep.key || (rep.kind !== 'workout' && !M.isDate(rep.key))) rep = { kind: ['day', 'week', 'month'].includes(rep.kind) ? rep.kind : 'week', key: today() };
+    if (!rep.key || (rep.kind !== 'workout' && !M.isDate(rep.key))) rep = { kind: ['day', 'week', 'month', 'academy'].includes(rep.kind) ? rep.kind : 'week', key: today() };
+    if (rep.kind === 'academy') return vAcademy();
     const r = Report.build(rep.kind, rep.key, workouts, ctx);
-    let h = rep.kind === 'workout' ? `<button class="link" data-act="hback">‹ Takaisin</button>` : `<h1>Raportit</h1>${seg('rkind', [['day', 'Päivä'], ['week', 'Viikko'], ['month', 'Kuukausi']], rep.kind)}
+    let h = rep.kind === 'workout' ? `<button class="link" data-act="hback">‹ Takaisin</button>` : `<h1>Raportit</h1>${seg('rkind', KINDS, rep.kind)}
       ${stepper('rep', Report.label(rep.kind, rep.key))}<label for="rdate">Valitse päivä</label><input type="date" id="rdate" value="${rep.key}">`;
     if (!r) return h + '<div class="empty">Harjoitusta ei löytynyt.</div>';
     if (!r.workouts.length) return h + '<div class="empty">Ei harjoituksia tällä jaksolla.</div>';
@@ -284,14 +325,19 @@
   }
 
   /* ---------- Asetukset ---------- */
+  /* Omat tiedot: vain akatemiaraporttiin, ei muihin raportteihin eikä varmuuskopioon. */
+  const PROFILE = [['name', 'Nimi'], ['sport', 'Laji'], ['school', 'Oppilaitos']];
   function vSettings() {
     const li = (s) => `<button class="item" data-act="sport" data-id="${s.id}">${badge(s)}<span class="g"><b>${esc(s.name)}</b><span class="sub">${M.MODES[s.mode]}${s.hidden ? ', piilotettu' : ''}</span></span><span class="end">Muokkaa</span></button>`;
-    return `<h1>Asetukset</h1><h2>Nimimerkki</h2><div class="panel"><label for="nick">Nimimerkki (valinnainen)</label><input id="nick" maxlength="30" autocomplete="off" value="${esc(meta.nick)}"><p class="muted small">Näkyy raporteissa ja niiden tiedostonimissä, jotta valmentaja tietää, kenen raportti on. Tallentuu itsestään.</p></div>
+    return `<h1>Asetukset</h1><h2>Omat tiedot</h2><div class="panel">${PROFILE.map(([k, l]) => `<label for="pf-${k}">${l}</label><input id="pf-${k}" data-profile="${k}" maxlength="80" autocomplete="off" value="${esc(meta['profile-' + k])}" style="margin-bottom:12px">`).join('')}<p class="muted small" style="margin-bottom:0">Vapaaehtoisia. Tiedot näkyvät vain akatemiaraportissa. Ne eivät tallennu varmuuskopioon.</p></div>
+      <h2>Nimimerkki</h2><div class="panel"><label for="nick">Nimimerkki (valinnainen)</label><input id="nick" maxlength="30" autocomplete="off" value="${esc(meta.nick)}"><p class="muted small">Näkyy raporteissa ja niiden tiedostonimissä, jotta valmentaja tietää, kenen raportti on. Tallentuu itsestään.</p></div>
       <h2>Varmuuskopio</h2><div class="panel"><p style="margin-top:0">Tiedot ovat vain tässä laitteessa. Tallenna varmuuskopio esimerkiksi iCloud Driveen.</p>
       <p class="muted small">${meta.backup ? `Edellinen varmuuskopio ${M.fmtDate(M.toISO(new Date(meta.backup)))}` : 'Varmuuskopiota ei ole vielä tehty.'}</p>
       <div class="row"><button class="btn pri" data-act="backup">Tee varmuuskopio</button><button class="btn" data-act="restore">Palauta</button></div><input type="file" id="bfile" accept=".json,application/json" hidden></div>
+      <h2>Akatemiaraportin pohja</h2><div class="panel"><p style="margin-top:0">${meta.template ? `Käytössä: ${esc(meta.template.title)}` : 'Pohjaa ei ole tuotu.'}</p><div class="row"><button class="btn" data-act="tpl">${meta.template ? 'Vaihda pohja' : 'Tuo raporttipohja'}</button>${meta.template ? '<button class="btn danger" data-act="tpldel">Poista pohja</button>' : ''}</div></div>
       <h2>Lajit</h2><div class="list">${[...sports].sort((a, b) => a.hidden - b.hidden || a.order - b.order).map(li).join('')}</div><button class="btn full" data-act="sport">Lisää laji</button>
       <h2>Liikkeet</h2><div class="list">${[...exercises].sort((a, b) => a.hidden - b.hidden || a.name.localeCompare(b.name, 'fi')).map((x) => `<button class="item" data-act="exedit" data-id="${x.id}"><span class="g"><b>${esc(x.name)}</b><span class="sub">${x.timed ? 'Aika' : 'Toistot'}${x.hidden ? ', piilotettu' : ''}</span></span><span class="end">Muokkaa</span></button>`).join('')}</div><button class="btn full" data-act="exedit">Lisää liike</button>
+      <h2>Harjoituspaikat</h2><div class="list">${[...places].sort((a, b) => a.hidden - b.hidden || M.byName(a, b)).map((x) => `<button class="item" data-act="place" data-id="${x.id}"><span class="g"><b>${esc(x.name)}</b>${x.hidden ? '<span class="sub">piilotettu</span>' : ''}</span><span class="end">Muokkaa</span></button>`).join('')}</div><button class="btn full" data-act="place">Lisää paikka</button>
       <h2>Tiedot</h2><p class="muted small">${doneList().length} harjoitusta tallennettu.</p><button class="btn danger full" data-act="wipe">Poista kaikki tiedot</button>`;
   }
 
@@ -328,6 +374,12 @@
       <label class="row" style="margin:16px 0;color:var(--ink);font-size:17px"><input type="checkbox" data-e="timed" ${ed.timed ? 'checked' : ''}>Kirjataan aika toistojen sijaan</label>
       ${x ? `<label class="row" style="margin:16px 0;color:var(--ink);font-size:17px"><input type="checkbox" data-e="hidden" ${ed.hidden ? 'checked' : ''}>Piilota liike. Vanhat merkinnät säilyvät.</label>` : ''}
       <div class="row"><button class="btn pri" data-act="esave">Tallenna</button>${cancel}</div>`);
+  }
+  function placeDlg(id) {
+    const x = places.find((p) => p.id === id); ed = x ? { ...x } : { id: M.uid(), name: '', hidden: false }; ed.isNew = !x;
+    open(`<h2>${x ? 'Muokkaa paikkaa' : 'Uusi harjoituspaikka'}</h2><label for="pn">Nimi</label><input id="pn" data-e="name" maxlength="60" value="${esc(ed.name)}">
+      ${x ? `<label class="check" style="margin:16px 0"><input type="checkbox" data-e="hidden" ${ed.hidden ? 'checked' : ''}>Piilota paikka. Vanhat merkinnät säilyvät.</label>` : ''}
+      <div class="row" style="margin-top:16px"><button class="btn pri" data-act="psave">Tallenna</button>${cancel}</div>`);
   }
   function pickEx() {
     open(`<h2>Lisää liike</h2><input id="exq" placeholder="Hae tai kirjoita uusi liike" autocomplete="off" aria-label="Hae liikettä"><div id="exl"></div><div class="row">${cancel}</div>`); drawEx();
@@ -387,7 +439,8 @@
     delset: (d) => { cur.exercises[d.i].sets.splice(d.k, 1); changed(); render(true); },
     useprev: (d) => { const x = cur.exercises[d.i], p = M.previousExercise(workouts, cur, x.exId); x.timed = p.ex.timed; x.sets = p.ex.sets.filter(M.setFilled).map((q) => ({ ...q })); changed(); render(true); },
     finish: async () => {
-      if (cur.draft) { if (!touched(cur) && !confirm('Harjoituksessa ei ole vielä tietoja. Tallennetaanko se silti?')) return; cur.draft = false; changed(); await flush(); toast('Harjoitus tallennettu'); }
+      if (sportOf(cur.sportId).mode === 'rest' && cur.academy && !cur.notes.trim() && !confirm('Syy puuttuu muistiinpanoista. Akatemiaraportti tarvitsee syyn. Tallennetaanko silti?')) return;
+      if (cur.draft) { if (!touched(cur) && sportOf(cur.sportId).mode !== 'rest' && !confirm('Harjoituksessa ei ole vielä tietoja. Tallennetaanko se silti?')) return; cur.draft = false; changed(); await flush(); toast('Merkintä tallennettu'); }
       await leaveForm(); location.replace('#/');
     },
     wreport: async () => { await flush(); location.hash = '#/raportit/workout/' + cur.id; },
@@ -406,19 +459,39 @@
     },
     exedit: (d) => exDlg(d.id),
     esave: async () => { const x = M.normalizeExercise(ed); if (!x) return toast('Anna liikkeelle nimi.'); exercises = exercises.filter((y) => y.id !== x.id).concat(x); await DB.put('exercises', x).catch(fail); setMeta('changed', Date.now()); close(); render(true); },
+    place: (d) => placeDlg(d.id),
+    psave: async () => {
+      const x = M.normalizePlace(ed); if (!x) return toast('Anna paikalle nimi.');
+      if (places.some((p) => p.id !== x.id && p.name.toLocaleLowerCase('fi') === x.name.toLocaleLowerCase('fi'))) return toast('Samanniminen paikka on jo olemassa.');
+      places = places.filter((p) => p.id !== x.id).concat(x); await DB.put('places', x).catch(fail); setMeta('changed', Date.now());
+      if (cur && ed.isNew) { cur.placeId = x.id; changed(); }
+      close(); render(true);
+    },
     backup: async () => {
-      const t = Date.now(), body = JSON.stringify({ app: 'harjoituspaivakirja', version: 1, created: new Date(t).toISOString(), nick: meta.nick || '', workouts, sports, exercises }, null, 1);
+      const t = Date.now(), body = JSON.stringify({ app: 'harjoituspaivakirja', version: 1, created: new Date(t).toISOString(), nick: meta.nick || '', workouts, sports, exercises, places }, null, 1);
       if (await Export.share(new File([body], `harjoituspaivakirja-${today()}.json`, { type: 'application/json' }))) { await setMeta('backup', t); render(true); }
     },
     install: async () => { const e = installer; if (!e) return; installer = null; await e.prompt(); await e.userChoice; refreshHome(); },
+    tpl: () => $('#tfile').click(),
+    tpldel: async () => { if (!confirm('Poistetaanko raporttipohja tästä puhelimesta?')) return; delete meta.template; await DB.del('meta', 'template').catch(fail); render(true); },
+    apdf: async (d, b) => {
+      b.disabled = true;
+      try { const p = period(); await Export.share(Export.academy(Report.academy(workouts, p.from, p.to, ctx), meta.template, { ...profile(), period: periodText(p) })); }
+      catch (e) { console.error(e); toast('Tiedoston luonti epäonnistui.'); } finally { b.disabled = false; }
+    },
     restore: () => $('#bfile').click(),
     wipe: async () => {
-      if (!confirm('Poistetaanko kaikki harjoitukset, omat lajit ja liikkeet tästä laitteesta?') || !confirm('Tätä ei voi perua ilman varmuuskopiota. Poistetaanko varmasti?')) return;
+      if (!confirm('Poistetaanko kaikki harjoitukset, omat lajit, liikkeet ja paikat tästä laitteesta?') || !confirm('Tätä ei voi perua ilman varmuuskopiota. Poistetaanko varmasti?')) return;
       await DB.clear(); await load(); render(); toast('Tiedot poistettu');
     },
     update: () => { flush().then(() => waiting && waiting.postMessage('paivita')); },
   };
   document.addEventListener('click', (e) => { const b = e.target.closest('[data-act]'); if (b && act[b.dataset.act]) act[b.dataset.act](b.dataset, b); });
+  $('#tfile').addEventListener('change', async (e) => {
+    const f = e.target.files[0]; if (!f) return;
+    try { await setMeta('template', M.readTemplate(await f.text())); render(true); toast('Raporttipohja tuotu'); }
+    catch (err) { toast(err.message, 6000); } finally { e.target.value = ''; }
+  });
   document.addEventListener('change', async (e) => {
     if (e.target.id !== 'bfile' || !e.target.files[0]) return;
     try {
@@ -426,7 +499,7 @@
       if (!confirm(`Varmuuskopiossa on ${r.workouts.length} harjoitusta. Ne yhdistetään nykyisiin tietoihin. Jos sama harjoitus on molemmissa, uudempi versio jää voimaan.`)) return;
       const mine = new Map(workouts.map((w) => [w.id, w]));
       const add = r.workouts.filter((w) => !mine.has(w.id) || mine.get(w.id).updated < w.updated);
-      await DB.putMany({ workouts: add, sports: r.sports, exercises: r.exercises });
+      await DB.putMany({ workouts: add, sports: r.sports, exercises: r.exercises, places: r.places });
       if (r.nick && !meta.nick) await setMeta('nick', r.nick);
       await load(); render(true); toast(`Palautettu ${add.length} harjoitusta${r.skipped ? `, ${r.skipped} virheellistä ohitettu` : ''}`, 5000);
     } catch (err) { console.error(err); toast(err.message || 'Palautus epäonnistui.', 6000); } finally { e.target.value = ''; }
@@ -443,8 +516,9 @@
 
   async function load() {
     let m;
-    [workouts, sports, exercises, m] = await Promise.all(['workouts', 'sports', 'exercises', 'meta'].map(DB.all));
+    [workouts, sports, exercises, m, places] = await Promise.all(['workouts', 'sports', 'exercises', 'meta', 'places'].map(DB.all));
     meta = Object.fromEntries(m.map((x) => [x.id, x.value]));
+    if (!places.length) { places = M.DEFAULT_PLACES.map((x) => ({ ...x })); await DB.putMany({ places }); }
     if (!sports.length) { sports = M.DEFAULT_SPORTS.map((x) => ({ ...x })); exercises = M.DEFAULT_EXERCISES.map((x) => ({ ...x })); await DB.putMany({ sports, exercises, meta: [{ id: 'sportsVersion', value: M.SPORTS_VERSION }] }); }
     else if ((meta.sportsVersion || 1) < M.SPORTS_VERSION) { sports = M.migrateSports(sports, meta.sportsVersion || 1); await DB.putMany({ sports, meta: [{ id: 'sportsVersion', value: M.SPORTS_VERSION }] }); }
   }

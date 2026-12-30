@@ -23,7 +23,12 @@
   function details(w, ctx, title) {
     const sp = ctx.sportOf(w.sportId), rows = [], out = [];
     const add = (k, v) => { if (v) rows.push([k, v]); };
-    add('Kesto', M.fmtDur(w.dur));
+    if (sp.mode === 'rest') add('Akatemiaharjoitus', w.academy ? 'Jäi väliin' : '');
+    else {
+      add('Harjoituspaikka', ctx.placeName(w.placeId));
+      add('Akatemiaharjoitus', w.academy ? 'Kyllä' : '');
+      add('Kesto', M.fmtDur(w.dur));
+    }
     if (sp.mode === 'endurance' || sp.mode === 'intervals') {
       add('Matka', M.fmtDist(M.distanceOf(w, sp)));
       if (sp.mode === 'endurance') add(sp.pace === 'kmh' ? 'Keskinopeus' : 'Keskivauhti', M.fmtPace(w, sp));
@@ -36,8 +41,10 @@
       add('Palautus', M.fmtDur(v.rest));
       if (st) { add('Vetojen keskiarvo', M.fmtTime(st.avg)); add('Paras veto', M.fmtTime(st.best)); }
     }
-    add('Keskisyke', w.hr ? w.hr + ' bpm' : '');
-    add('Rasittavuus', w.rpe ? w.rpe + ' / 10' : '');
+    if (sp.mode !== 'rest') {
+      add('Keskisyke', w.hr ? w.hr + ' bpm' : '');
+      add('Rasittavuus', w.rpe ? w.rpe + ' / 10' : '');
+    }
     add('Fiilis', w.feeling ? M.FEELINGS[w.feeling] : '');
     out.push({ type: 'kv', title, rows });
     if (sp.mode === 'sets') {
@@ -58,7 +65,11 @@
   const head = (w, ctx) => ctx.sportOf(w.sportId).name + (w.time ? ` klo ${w.time.replace(':', '.')}` : '');
 
   function totals(sum) {
-    const t = sum.total, r = [['Harjoituksia', String(t.n)], ['Kesto yhteensä', M.fmtTotal(t.dur)]];
+    const t = sum.total, r = [['Harjoituksia', String(t.n)]];
+    if (t.academy) r.push(['Akatemiaharjoituksia', String(t.academy)]);
+    if (t.missed) r.push(['Akatemiaharjoituksia väliin', String(t.missed)]);
+    if (t.rest) r.push(['Merkintöjä ilman harjoittelua', String(t.rest)]);
+    if (t.dur) r.push(['Kesto yhteensä', M.fmtTotal(t.dur)]);
     if (t.dist) r.push(['Matka yhteensä', M.fmtDist(t.dist)]);
     if (t.rpe) r.push(['Rasittavuus keskimäärin', M.fmtNum(t.rpe, 1) + ' / 10']);
     return r;
@@ -108,10 +119,25 @@
     if (kind === 'month') r.sections.push(weeks(all, a, b, ctx));
     r.sections.push({ type: 'table', title: 'Harjoitukset', wide: true, head: ['Päivä', 'Laji', 'Kesto', 'Rasitus', 'Tiedot'], num: [2, 3],
       rows: list.map((w) => [M.fmtDay(w.date), ctx.sportOf(w.sportId).name, w.dur ? M.fmtDur(w.dur) : '–', w.rpe ? String(w.rpe) : '–',
-        [M.brief(w, ctx.sportOf(w.sportId), ctx.exName), w.notes.replace(/\s+/g, ' ')].filter(Boolean).join(' – ') || '–']) });
+        [M.brief(w, ctx.sportOf(w.sportId), ctx.exName), ...extra(w, ctx), w.notes.replace(/\s+/g, ' ')].filter(Boolean).join(' – ') || '–']) });
     return r;
   }
+  /* Paikka ja akatemia. Merkinnässä 'Ei harjoittelua' akatemiaruutu tarkoittaa, että harjoitus jäi väliin. */
+  const extra = (w, ctx) => (ctx.sportOf(w.sportId).mode === 'rest' ? ['', w.academy ? 'Akatemiaharjoitus jäi väliin' : ''] : [ctx.placeName(w.placeId), w.academy ? 'Akatemiaharjoitus' : '']);
   const slug = (t, none = 'laji') => t.toLowerCase().replace(/[äå]/g, 'a').replace(/ö/g, 'o').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || none;
+
+  /* Akatemiaraportti: vain akatemiaharjoitukset ja väliin jääneet syineen. Ei sykettä, rasittavuutta eikä fiilistä. */
+  function academy(all, from, to, ctx) {
+    const rows = M.between(all, from, to).filter((w) => w.academy).map((w) => {
+      const sp = ctx.sportOf(w.sportId), rest = sp.mode === 'rest', d = w.date.split('-'), flat = (t) => t.replace(/\s+/g, ' ').trim();
+      const extraText = rest ? flat(w.notes) : sp.mode === 'free' ? flat(w.content) : '';
+      return { id: w.id, date: `${M.DAYS[M.weekday(w.date)].toUpperCase()} ${d[2]}.${d[1]}.${d[0]}`, place: rest ? '' : ctx.placeName(w.placeId),
+        text: (rest ? 'Ei osallistunut' : sp.name) + (extraText ? ': ' + extraText : ''),
+        missing: rest ? (extraText ? '' : 'Syy puuttuu') : w.placeId ? '' : 'Harjoituspaikka puuttuu' };
+    });
+    const n = slug((ctx.nick || '').trim(), '');
+    return { rows, file: `akatemia-${from}-${to}${n ? '-' + n : ''}` };
+  }
 
   /* Excelin taulukot: luvut lukuina, jotta niillä voi laskea. */
   function sheets(rep, ctx) {
@@ -128,12 +154,12 @@
       [{ value: rep.title, fontWeight: 'bold', fontSize: 14 }], [rep.subtitle], rep.nick ? [`Nimimerkki: ${rep.nick}`] : [], [],
       H(['Laji', 'Kerrat', 'Kesto (min)', 'Matka (km)', 'Rasittavuus']),
       ...sum.sports.map((x) => line(x.sport.name, x)),
-      line('Yhteensä', sum.total).map((c) => (c ? { ...c, fontWeight: 'bold' } : c)),
+      line('Harjoitukset yhteensä', sum.total).map((c) => (c ? { ...c, fontWeight: 'bold' } : c)),
     ] }];
-    out.push(mk('Harjoitukset', ['Päivä', 'Klo', 'Viikko', 'Laji', 'Kesto (min)', 'Matka (km)', 'Vauhti', 'Keskisyke', 'Rasittavuus (1–10)', 'Fiilis (1–5)', 'Tiedot', 'Muistiinpanot'],
-      [12, 8, 8, 28, 12, 12, 16, 11, 18, 12, 40, 40], rep.workouts.map((w) => {
+    out.push(mk('Harjoitukset', ['Päivä', 'Klo', 'Viikko', 'Laji', 'Harjoituspaikka', 'Akatemia', 'Kesto (min)', 'Matka (km)', 'Vauhti', 'Keskisyke', 'Rasittavuus (1–10)', 'Fiilis (1–5)', 'Tiedot', 'Muistiinpanot'],
+      [12, 8, 8, 28, 28, 11, 12, 12, 16, 11, 18, 12, 40, 40], rep.workouts.map((w) => {
         const sp = ctx.sportOf(w.sportId);
-        return [date(w.date), t(w.time.replace(':', '.')), n(M.isoWeek(w.date).week), t(sp.name), n(round(w.dur == null ? null : w.dur / 60, 100)),
+        return [date(w.date), t(w.time.replace(':', '.')), n(M.isoWeek(w.date).week), t(sp.name), ...[0, 1].map((i) => t((extra(w, ctx)[i] || '').replace('Akatemiaharjoitus jäi väliin', 'Jäi väliin').replace('Akatemiaharjoitus', 'Kyllä'))), n(round(w.dur == null ? null : w.dur / 60, 100)),
           n(M.distanceOf(w, sp) == null ? null : round(M.distanceOf(w, sp) / 1000, 1000)), t(sp.mode === 'endurance' ? M.fmtPace(w, sp) : ''), n(w.hr), n(w.rpe), n(w.feeling),
           t(sp.mode === 'free' ? w.content : M.brief(w, sp, ctx.exName)), t(w.notes)];
       })));
@@ -151,5 +177,5 @@
     return out;
   }
 
-  return { build, sheets, range, label };
+  return { build, academy, sheets, range, label };
 });
